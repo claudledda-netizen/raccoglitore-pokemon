@@ -656,7 +656,12 @@
     if (!it) return;
     inDettaglio = it;
     const card = IX.cards.find((c) => c.id === it.cardId);
-    $('d-foto').src = fotoDi(it) || '';
+    // senza foto scattata si mostra l'immagine ufficiale; se manca anche quella, niente riquadro rotto
+    const dFoto = $('d-foto');
+    dFoto.style.visibility = '';
+    dFoto.onerror = () => { dFoto.style.visibility = 'hidden'; };
+    const srcFoto = fotoDi(it) || (card ? Match.imageUrl(card, card.langs.indexOf(it.lang) >= 0 ? it.lang : 'en', 'low') : '');
+    if (srcFoto) dFoto.src = srcFoto; else { dFoto.removeAttribute('src'); dFoto.style.visibility = 'hidden'; }
     $('d-nome').textContent = it.name;
     $('d-info').textContent = it.localId + (it.setTotal ? '/' + it.setTotal : '') + '  ' + it.setName + (it.rarity && it.rarity !== 'None' ? ', ' + it.rarity : '');
     riempi($('d-lingua'), LINGUE, it.lang);

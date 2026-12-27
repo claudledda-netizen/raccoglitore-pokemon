@@ -22,5 +22,6 @@ La cartella `android` contiene il progetto Android Studio che racchiude questa s
 | Modelli [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) | rilevamento e lettura del testo | Apache-2.0 |
 | [ExcelJS](https://github.com/exceljs/exceljs) | creazione del file Excel | MIT |
 | [Archivo](https://fonts.google.com/specimen/Archivo) | carattere tipografico | OFL-1.1 |
+| [Orbitron](https://fonts.google.com/specimen/Orbitron) | carattere dei titoli e dei valori | OFL-1.1 |
 
 Progetto amatoriale, non affiliato né approvato da Nintendo, Creatures, GAME FREAK o The Pokémon Company. I nomi delle carte appartengono ai rispettivi titolari.
