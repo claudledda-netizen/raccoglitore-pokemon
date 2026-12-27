@@ -1,4 +1,5 @@
-// Quotazioni: scarica i prezzi da TCGdex (Cardmarket in EUR, TCGplayer in USD) e sceglie quelli della variante posseduta.
+// Quotazioni: scarica i prezzi da TCGdex (Cardmarket in EUR, TCGplayer in USD), sceglie quelli della variante
+// posseduta e ne ricava la stima del valore.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Prices = factory();
@@ -75,11 +76,75 @@
     return { eur, usd, nota, variante: variant, edizione: edition || '', scaricato: new Date().toISOString() };
   }
 
-  // Valore unitario in EUR usato per i totali: il prezzo corretto a mano, altrimenti la media Cardmarket
+  // ---------- valutazione ----------
+  // Coefficienti per condizione: sono stime modificabili dall'utente, non dati di mercato.
+  const COEFF_PREDEFINITI = { M: 1, NM: 1, EX: 0.8, GD: 0.65, LP: 0.5, PL: 0.35, PO: 0.2 };
+  // cambio: { tasso: euro per un dollaro, data, manuale } oppure null se non ancora noto
+  let config = { coeff: Object.assign({}, COEFF_PREDEFINITI), cambio: null };
+  function setConfig(c) {
+    const coeff = Object.assign({}, COEFF_PREDEFINITI);
+    if (c && c.coeff) for (const k of Object.keys(COEFF_PREDEFINITI)) { const v = c.coeff[k]; if (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 2) coeff[k] = v; }
+    const cb = c && c.cambio && typeof c.cambio.tasso === 'number' && c.cambio.tasso > 0.2 && c.cambio.tasso < 5 ? c.cambio : null;
+    config = { coeff, cambio: cb };
+  }
+  const getConfig = () => config;
+  const r2 = (x) => Math.round(x * 100 + 1e-9) / 100;
+
+  // Tasso di cambio dollaro-euro da Frankfurter (tassi di riferimento delle banche centrali)
+  async function fetchRate(fetchFn) {
+    const res = await (fetchFn || fetch)('https://api.frankfurter.dev/v2/rate/usd/eur');
+    if (!res.ok) throw new Error('il servizio del cambio ha risposto ' + res.status);
+    const d = await res.json();
+    const tasso = d && typeof d.rate === 'number' ? d.rate : null;
+    if (!(tasso > 0.2 && tasso < 5)) throw new Error('tasso di cambio non valido');
+    return { tasso, data: typeof d.date === 'string' ? d.date : new Date().toISOString().slice(0, 10), manuale: false };
+  }
+
+  // Stima per una carta Near Mint a partire dai prezzi salvati.
+  // Stima: valore centrale tra tendenza, media a 7 giorni e media a 30 giorni di Cardmarket
+  // (con due valori la loro media, con uno quel valore). Una vendita anomala sposta la media
+  // semplice ma non il valore centrale.
+  // Fascia: dal più basso al più alto di quei valori, allargata al prezzo di mercato TCGplayer
+  // convertito in euro quando non è troppo lontano dalla stima (tra un terzo e il triplo).
+  // Affidabilità: quanto i valori Cardmarket concordano tra loro.
+  function estimate(pr) {
+    if (!pr) return null;
+    const e = pr.eur || {}, u = pr.usd || {};
+    let vals = [e.tendenza, e.media7, e.media30].map(num).filter((v) => v !== null);
+    let origine = 'cardmarket';
+    if (!vals.length && num(e.media) !== null) { vals = [num(e.media)]; origine = 'media'; }
+    const tasso = config.cambio ? config.cambio.tasso : null;
+    const tcgUsd = num(u.mercato);
+    const tcgEur = tcgUsd !== null && tasso ? tcgUsd * tasso : null;
+    if (!vals.length) {
+      if (tcgEur === null) return null;
+      const v = r2(tcgEur);
+      return { stima: v, basso: v, alto: v, affid: 'bassa', n: 0, origine: 'tcgplayer', tcgUsd, tcgEur: v, tcg: 'unico' };
+    }
+    vals.sort((a, b) => a - b);
+    const n = vals.length;
+    const stima = n === 3 ? vals[1] : n === 2 ? (vals[0] + vals[1]) / 2 : vals[0];
+    let basso = vals[0], alto = vals[n - 1];
+    const scarto = (alto - basso) / stima;
+    const affid = origine === 'media' ? 'bassa' : n === 3 && scarto <= 0.25 ? 'alta' : n >= 2 && scarto <= 0.6 ? 'media' : 'bassa';
+    // tcg: 'usato', 'lontano' (scartato perché troppo diverso), 'senza-cambio', oppure null se manca
+    let tcg = null;
+    if (tcgUsd !== null) {
+      if (tcgEur === null) tcg = 'senza-cambio';
+      else if (tcgEur > stima * 3 || tcgEur < stima / 3) tcg = 'lontano';
+      else { tcg = 'usato'; basso = Math.min(basso, tcgEur); alto = Math.max(alto, tcgEur); }
+    }
+    return { stima: r2(stima), basso: r2(basso), alto: r2(alto), affid, n, origine, tcgUsd, tcgEur: tcgEur === null ? null : r2(tcgEur), tcg };
+  }
+
+  // Valore unitario in EUR usato per i totali: il prezzo corretto a mano, altrimenti la stima
+  // moltiplicata per il coefficiente della condizione. Anche la fascia segue il coefficiente.
   function value(item) {
-    if (typeof item.manualPrice === 'number' && item.manualPrice >= 0) return { eur: item.manualPrice, fonte: 'manuale' };
-    if (item.prices && item.prices.eur && item.prices.eur.media !== null) return { eur: item.prices.eur.media, fonte: 'media' };
-    return { eur: null, fonte: null };
+    if (typeof item.manualPrice === 'number' && item.manualPrice >= 0) return { eur: item.manualPrice, basso: item.manualPrice, alto: item.manualPrice, fonte: 'manuale' };
+    const s = estimate(item.prices);
+    if (!s) return { eur: null, basso: null, alto: null, fonte: null };
+    const k = Object.prototype.hasOwnProperty.call(config.coeff, item.condition) ? config.coeff[item.condition] : 1;
+    return { eur: r2(s.stima * k), basso: r2(s.basso * k), alto: r2(s.alto * k), fonte: 'stima', coeff: k, base: s.stima, affid: s.affid, stima: s };
   }
 
   const fEUR = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
@@ -88,5 +153,5 @@
   const usd = (v) => (v === null || v === undefined ? 'n.d.' : fUSD.format(v));
   const day = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('it-IT'); };
 
-  return { fetchCard, extract, value, eur, usd, day };
+  return { fetchCard, extract, estimate, value, setConfig, getConfig, fetchRate, COEFF_PREDEFINITI, r2, eur, usd, day };
 });

@@ -245,3 +245,16 @@ input::placeholder { color: var(--attenuato); opacity: 1; font-weight: 400; font
 .esporta-stato { font-size: 0.95rem; margin-bottom: 0.9rem; }
 #esporta-stato { margin-top: 1rem; font-weight: 600; }
 #esporta-stato.errore { color: var(--pericolo); }
+
+/* Regole di valutazione */
+.regole { border: 1.5px solid var(--riga); border-radius: var(--raggio); padding: 0 0.9rem; background: var(--tasca); }
+.regole summary { min-height: 3rem; display: flex; align-items: center; font-weight: 650; cursor: pointer; }
+.regole[open] { padding-bottom: 0.6rem; }
+.regole[open] summary { border-bottom: 1px solid var(--riga); margin-bottom: 0.7rem; }
+.regole-coeff { display: grid; gap: 0.4rem; margin: 0.8rem 0 1rem; }
+.regola { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; font-size: 0.95rem; font-weight: 600; }
+.regola-campo { display: flex; align-items: center; gap: 0.35rem; color: var(--attenuato); }
+.regola input { width: 5rem; min-height: 2.75rem; padding: 0.4rem 0.5rem; text-align: right; font: inherit; font-weight: 600; font-variant-numeric: tabular-nums;
+  color: var(--inchiostro); background: var(--carta); border: 1.5px solid var(--riga); border-radius: var(--raggio); }
+.regola input:focus-visible { outline: 3px solid var(--cartellino); outline-offset: 2px; }
+.regola-cambio { display: grid; gap: 0.3rem; font-size: 0.9rem; font-weight: 600; margin-bottom: 0.4rem; }

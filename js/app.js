@@ -26,6 +26,9 @@
   const prefs = (() => { try { return JSON.parse(localStorage.getItem('prefs') || '{}'); } catch (e) { return {}; } })();
   const salvaPrefs = () => { try { localStorage.setItem('prefs', JSON.stringify(prefs)); } catch (e) { /* senza memoria locale si riparte dai valori predefiniti */ } };
 
+  // regole di valutazione scelte dall'utente: coefficienti per condizione e cambio dollaro-euro
+  Prices.setConfig({ coeff: prefs.coeff, cambio: prefs.cambio });
+
   // ---------- viste ----------
   const VISTE = ['scansiona', 'lettura', 'conferma', 'ricerca', 'collezione', 'esporta'];
   function mostra(v) {
@@ -110,22 +113,32 @@
     if (e && e.status === 404) return 'Questa carta non è presente nella fonte dei prezzi.';
     return 'Quotazione non scaricata: ' + (e && e.message ? e.message : 'errore di rete') + '.';
   }
-  // Tre cartellini: minimo e media da Cardmarket in euro, massimo da TCGplayer in dollari
-  function bloccoQuotazione(pr) {
-    if (!pr || (!pr.eur && !pr.usd)) return el('div', { class: 'quotazione' }, [el('p', { class: 'quotazione-stato', text: 'Nessuna quotazione trovata per questa carta e variante.' })]);
+  const NOME_AFFID = { alta: 'affidabilità alta', media: 'affidabilità media', bassa: 'affidabilità bassa' };
+  const pct = (k) => Math.round(k * 100) + '%';
+  // Tre cartellini: fascia bassa, stima e fascia alta, in euro e già corrette per la condizione
+  function bloccoQuotazione(pr, condizione) {
+    const v = Prices.value({ prices: pr, condition: condizione, manualPrice: null });
+    if (v.eur === null) return el('div', { class: 'quotazione' }, [el('p', { class: 'quotazione-stato', text: pr && pr.usd && !Prices.getConfig().cambio ? 'Per questa carta c\'è solo un prezzo in dollari e il cambio dollaro-euro non è impostato.' : 'Nessuna quotazione trovata per questa carta e variante.' })]);
+    const st = v.stima;
     const cella = (nome, valore, fonte, cls) => el('div', { class: 'cella' + (cls ? ' ' + cls : '') }, [
       el('span', { class: 'cella-nome', text: nome }), el('span', { class: 'cella-valore', text: valore }), el('span', { class: 'cella-fonte', text: fonte })
     ]);
     const note = [];
-    const quando = [pr.eur && pr.eur.aggiornato ? 'Cardmarket del ' + Prices.day(pr.eur.aggiornato) : '', pr.usd && pr.usd.aggiornato ? 'TCGplayer del ' + Prices.day(pr.usd.aggiornato) : ''].filter(Boolean).join(', ');
+    if (v.coeff !== 1) note.push('Stima per Near Mint ' + Prices.eur(st.stima) + ', portata al ' + pct(v.coeff) + ' per la condizione ' + nomeCondizione(condizione) + '.');
+    if (st.origine === 'media') note.push('Mancano tendenza e medie recenti: la stima è la media Cardmarket.');
+    if (st.origine === 'tcgplayer') note.push('Cardmarket non ha prezzi: la stima è il prezzo di mercato TCGplayer (' + Prices.usd(st.tcgUsd) + ') convertito in euro.');
+    if (st.tcg === 'usato') note.push('La fascia tiene conto del prezzo di mercato TCGplayer: ' + Prices.usd(st.tcgUsd) + ', cioè ' + Prices.eur(st.tcgEur) + '.');
+    if (st.tcg === 'lontano') note.push('Prezzo di mercato TCGplayer (' + Prices.usd(st.tcgUsd) + ') troppo lontano dalla stima: non usato.');
+    if (st.tcg === 'senza-cambio') note.push('Cambio dollaro-euro non impostato: il prezzo TCGplayer non è usato.');
+    if (pr.eur && pr.eur.min !== null && pr.eur.min !== undefined) note.push('Annuncio più basso su Cardmarket ' + Prices.eur(pr.eur.min) + '.');
+    const quando = [pr.eur && pr.eur.aggiornato ? 'Cardmarket del ' + Prices.day(pr.eur.aggiornato) : '', st.tcg === 'usato' && pr.usd && pr.usd.aggiornato ? 'TCGplayer del ' + Prices.day(pr.usd.aggiornato) : ''].filter(Boolean).join(', ');
     if (quando) note.push('Prezzi ' + quando + '.');
-    if (pr.eur && pr.eur.tendenza !== null) note.push('Tendenza Cardmarket ' + Prices.eur(pr.eur.tendenza) + '.');
     if (pr.nota) note.push(pr.nota);
     return el('div', { class: 'quotazione' }, [
       el('div', { class: 'quotazione-celle' }, [
-        cella('Minimo', Prices.eur(pr.eur ? pr.eur.min : null), 'Cardmarket'),
-        cella('Media', Prices.eur(pr.eur ? pr.eur.media : null), 'Cardmarket', 'cella-media'),
-        cella('Massimo', Prices.usd(pr.usd ? pr.usd.max : null), 'TCGplayer')
+        cella('Fascia bassa', Prices.eur(v.basso), 'da'),
+        cella('Stima', Prices.eur(v.eur), NOME_AFFID[st.affid], 'cella-media'),
+        cella('Fascia alta', Prices.eur(v.alto), 'a')
       ]),
       el('p', { class: 'quotazione-nota', text: note.join(' ') })
     ]);
@@ -134,7 +147,8 @@
     const v = Prices.value(item);
     if (v.eur === null) return 'Senza quotazione in euro: questa carta non entra nel valore della collezione finché non inserisci un prezzo a mano.';
     const q = item.qty || 1;
-    return 'Valore usato: ' + Prices.eur(v.eur) + ' a carta (' + (v.fonte === 'manuale' ? 'prezzo corretto a mano' : 'media Cardmarket') + ')' + (q > 1 ? ', ' + Prices.eur(v.eur * q) + ' per ' + q + ' copie.' : '.');
+    const come = v.fonte === 'manuale' ? 'prezzo corretto a mano' : v.coeff === 1 ? 'stima' : 'stima ' + Prices.eur(v.base) + ' al ' + pct(v.coeff);
+    return 'Valore usato: ' + Prices.eur(v.eur) + ' a carta (' + come + ')' + (q > 1 ? ', ' + Prices.eur(Prices.r2(v.eur * q)) + ' per ' + q + ' copie.' : '.');
   }
   // Quotazione nella schermata di conferma: si aggiorna quando cambiano carta, variante o edizione
   async function quotazioneConferma() {
@@ -149,7 +163,7 @@
       const json = await scaricaPrezzi(card.id);
       if (!corrente || corrente.card !== card || $('f-variante').value !== variante) return; // nel frattempo è cambiata la scelta
       corrente.prezzi = Prices.extract(json, variante, edizione);
-      box.replaceChildren(bloccoQuotazione(corrente.prezzi));
+      box.replaceChildren(bloccoQuotazione(corrente.prezzi, $('f-condizione').value));
     } catch (e) {
       if (corrente && corrente.card === card) box.replaceChildren(el('p', { class: 'quotazione-stato', text: messaggioPrezzi(e) + ' Puoi aggiungere la carta lo stesso e aggiornare la quotazione dopo.' }));
     }
@@ -362,19 +376,18 @@
     if (!urlFoto.has(item.id)) urlFoto.set(item.id, URL.createObjectURL(item.photo));
     return urlFoto.get(item.id);
   }
-  // Totali della collezione: valore (prezzo a mano o media, per quantità) e totale al minimo
+  // Totali della collezione: valore e fascia (bassa e alta), ciascuno per quantità
   function totali(items) {
-    let carte = 0, valore = 0, minimo = 0, senza = 0, aMano = 0;
+    let carte = 0, valore = 0, basso = 0, alto = 0, senza = 0, aMano = 0, incerte = 0;
     for (const it of items) {
       const q = it.qty || 1, v = Prices.value(it);
       carte += q;
-      // somma dei prezzi minimi: stessa regola del file Excel (minimo Cardmarket per quantità)
-      if (it.prices && it.prices.eur && typeof it.prices.eur.min === 'number') minimo += it.prices.eur.min * q;
       if (v.eur === null) { senza += q; continue; }
-      valore += v.eur * q;
+      valore += v.eur * q; basso += v.basso * q; alto += v.alto * q;
       if (v.fonte === 'manuale') aMano += q;
+      else if (v.affid === 'bassa') incerte += q;
     }
-    return { carte, valore, minimo, senza, aMano };
+    return { carte, valore: Prices.r2(valore), basso: Prices.r2(basso), alto: Prices.r2(alto), senza, aMano, incerte };
   }
   async function aggiornaConto() {
     const items = await Store.all();
@@ -404,18 +417,16 @@
     return items.slice().sort(per[criterio] || per.recente);
   }
 
-  // Sotto ogni carta della galleria: minimo, media e massimo, più il prezzo a mano se c'è
+  // Sotto ogni carta della galleria: il valore usato e la fascia
   function prezziTasca(it, v) {
-    const pr = it.prices;
-    if (v.eur === null && !(pr && (pr.eur || pr.usd))) return el('span', { class: 'tasca-prezzo assente', text: 'senza quotazione' });
+    if (v.eur === null) return el('span', { class: 'tasca-prezzo assente', text: 'senza quotazione' });
     const riga = (nome, valore, forte) => el('span', { class: 'tasca-riga' + (forte ? ' forte' : '') }, [el('span', { text: nome }), el('span', { text: valore })]);
-    const righe = [
-      riga('Min', Prices.eur(pr && pr.eur ? pr.eur.min : null)),
-      riga('Media', Prices.eur(pr && pr.eur ? pr.eur.media : null), v.fonte !== 'manuale'),
-      riga('Max', Prices.usd(pr && pr.usd ? pr.usd.max : null))
-    ];
-    if (v.fonte === 'manuale') righe.push(riga('A mano', Prices.eur(v.eur), true));
-    return el('span', { class: 'tasca-prezzi' }, righe);
+    if (v.fonte === 'manuale') return el('span', { class: 'tasca-prezzi' }, [riga('A mano', Prices.eur(v.eur), true)]);
+    return el('span', { class: 'tasca-prezzi' }, [
+      riga('Stima', Prices.eur(v.eur), true),
+      riga('Da', Prices.eur(v.basso)),
+      riga('A', Prices.eur(v.alto))
+    ]);
   }
 
   function disegnaGalleria(items) {
@@ -454,14 +465,14 @@
     };
     const testa = el('thead', null, [el('tr', null, [
       th('Carta', '', ['nome']), th('Valore', '', ['valore-alto', 'valore-basso']), th('Q.tà'),
-      th('Minimo'), th('Media'), th('Massimo'), th('Variante', 'testo'), th('Lingua', 'testo'), th('Cond.', 'testo')
+      th('A carta'), th('Da'), th('A'), th('Affidabilità', 'testo'), th('Variante', 'testo'), th('Lingua', 'testo'), th('Cond.', 'testo')
     ])]);
     const corpo = el('tbody');
     for (const it of items) {
       const pr = it.prices, v = Prices.value(it), q = it.qty || 1;
       const num = (testo, vuoto) => el('td', { class: vuoto ? 'assente' : '', text: testo });
       const valore = el('td', { class: v.eur === null ? 'assente' : 't-valore' });
-      valore.appendChild(document.createTextNode(v.eur === null ? 'n.d.' : Prices.eur(v.eur * q)));
+      valore.appendChild(document.createTextNode(v.eur === null ? 'n.d.' : Prices.eur(Prices.r2(v.eur * q))));
       if (v.fonte === 'manuale') valore.appendChild(el('span', { class: 't-sotto', text: 'prezzo a mano' }));
       corpo.appendChild(el('tr', { onclick: () => apriDettaglio(it.id) }, [
         el('td', null, [
@@ -470,9 +481,10 @@
         ]),
         valore,
         el('td', { text: String(q) }),
-        num(Prices.eur(pr && pr.eur ? pr.eur.min : null), !(pr && pr.eur && pr.eur.min !== null)),
-        num(Prices.eur(pr && pr.eur ? pr.eur.media : null), !(pr && pr.eur && pr.eur.media !== null)),
-        num(Prices.usd(pr && pr.usd ? pr.usd.max : null), !(pr && pr.usd && pr.usd.max !== null)),
+        num(Prices.eur(v.eur), v.eur === null),
+        num(Prices.eur(v.basso), v.eur === null),
+        num(Prices.eur(v.alto), v.eur === null),
+        el('td', { class: 'testo' + (v.fonte === 'stima' ? '' : ' assente'), text: v.fonte === 'stima' ? v.affid : v.fonte === 'manuale' ? 'a mano' : 'n.d.' }),
         el('td', { class: 'testo', text: (SIGLA_VARIANTE[it.variant] || it.variant || '') + (it.edition === 'prima' ? ', 1ª ed.' : '') }),
         el('td', { class: 'testo', text: (it.lang || '').toUpperCase() }),
         el('td', { class: 'testo', text: it.condition || '' })
@@ -480,7 +492,7 @@
     }
     const piede = el('tfoot', null, [el('tr', null, [
       el('td', { text: 'Totale' }), el('td', { class: 't-valore', text: Prices.eur(t.valore) }), el('td', { text: String(t.carte) }),
-      el('td', { text: Prices.eur(t.minimo) }), el('td'), el('td'), el('td'), el('td'), el('td')
+      el('td'), el('td', { text: Prices.eur(t.basso) }), el('td', { text: Prices.eur(t.alto) }), el('td'), el('td'), el('td'), el('td')
     ])]);
     tab.replaceChildren(testa, corpo, piede);
   }
@@ -501,10 +513,13 @@
     $('ordine').value = prefs.ordine || 'recente';
     // riepilogo
     $('totale').textContent = Prices.eur(t.valore);
-    const note = [(t.carte === 1 ? '1 carta' : t.carte + ' carte') + ', valutate alla media Cardmarket' + (t.aMano ? ' o al prezzo corretto a mano (' + t.aMano + ')' : '') + '.'];
-    if (t.minimo > 0) note.push('Ai prezzi minimi varrebbe ' + Prices.eur(t.minimo) + '.');
+    const note = [(t.carte === 1 ? '1 carta' : t.carte + ' carte') + '.'];
+    if (t.senza < t.carte) note.push('Fascia da ' + Prices.eur(t.basso) + ' a ' + Prices.eur(t.alto) + '.');
+    if (t.aMano) note.push(t.aMano === 1 ? '1 carta ha il prezzo corretto a mano.' : t.aMano + ' carte hanno il prezzo corretto a mano.');
+    if (t.incerte) note.push(t.incerte === 1 ? '1 carta ha una stima poco affidabile.' : t.incerte + ' carte hanno una stima poco affidabile.');
     if (t.senza) note.push((t.senza === 1 ? '1 carta è senza quotazione e non è contata' : t.senza + ' carte sono senza quotazione e non sono contate') + '.');
     $('totale-nota').textContent = note.join(' ');
+    disegnaRegole();
     const items = ordina(tutti, prefs.ordine || 'recente');
     if (tabella) disegnaTabella(items, t); else disegnaGalleria(items);
   }
@@ -645,8 +660,8 @@
   function disegnaQuotazioneDettaglio(stato) {
     const it = inDettaglio;
     if (!it) return;
-    $('d-quotazione').replaceChildren(stato ? el('p', { class: 'quotazione-stato', text: stato }) : it.prices ? bloccoQuotazione(it.prices) : el('p', { class: 'quotazione-stato', text: 'Quotazione non ancora scaricata.' }));
-    $('d-valore').textContent = testoValore(Object.assign({}, it, { manualPrice: leggiPrezzoManuale(), qty: parseInt($('d-quantita').value, 10) || 1 }));
+    $('d-quotazione').replaceChildren(stato ? el('p', { class: 'quotazione-stato', text: stato }) : it.prices ? bloccoQuotazione(it.prices, $('d-condizione').value) : el('p', { class: 'quotazione-stato', text: 'Quotazione non ancora scaricata.' }));
+    $('d-valore').textContent = testoValore(Object.assign({}, it, { condition: $('d-condizione').value, manualPrice: leggiPrezzoManuale(), qty: parseInt($('d-quantita').value, 10) || 1 }));
   }
   function leggiPrezzoManuale() {
     const t = $('d-prezzo').value.trim().replace(',', '.');
@@ -674,12 +689,68 @@
       if (inDettaglio === it) disegnaQuotazioneDettaglio(messaggioPrezzi(e));
     }
   }
+  // ---------- regole di valutazione ----------
+  function applicaRegole() {
+    Prices.setConfig({ coeff: prefs.coeff, cambio: prefs.cambio });
+    salvaPrefs();
+  }
+  function disegnaRegole() {
+    const cfg = Prices.getConfig(), box = $('regole-coeff');
+    if (!box.children.length) {
+      for (const [k, nome] of CONDIZIONI) {
+        const inp = el('input', { type: 'number', id: 'coeff-' + k, min: '0', max: '150', step: '5', inputmode: 'numeric' });
+        inp.addEventListener('change', () => {
+          const n = Number(inp.value);
+          if (inp.value.trim() === '' || !isFinite(n) || n < 0 || n > 150) { inp.value = String(Math.round(Prices.getConfig().coeff[k] * 100)); return; }
+          prefs.coeff = Object.assign({}, Prices.getConfig().coeff, { [k]: Math.round(n) / 100 });
+          applicaRegole(); disegnaCollezione();
+        });
+        box.appendChild(el('label', { class: 'regola' }, [el('span', { text: nome }), el('span', { class: 'regola-campo' }, [inp, el('span', { text: '%' })])]));
+      }
+    }
+    for (const [k] of CONDIZIONI) { const inp = $('coeff-' + k); if (document.activeElement !== inp) inp.value = String(Math.round(cfg.coeff[k] * 100)); }
+    const c = cfg.cambio, campo = $('regole-cambio');
+    if (document.activeElement !== campo) campo.value = c ? String(c.tasso).replace('.', ',') : '';
+    $('regole-cambio-nota').textContent = !c ? 'Cambio non ancora disponibile: il prezzo TCGplayer non entra nella fascia. Si scarica da solo quando c\'è rete, oppure scrivilo qui.'
+      : c.manuale ? 'Impostato a mano. Svuota il campo per tornare al cambio scaricato in automatico.'
+      : 'Scaricato da Frankfurter' + (c.data ? ', dato del ' + Prices.day(c.data) : '') + '. Scrivi un valore per fissarlo a mano.';
+  }
+  // Scarica il cambio dollaro-euro, al massimo una volta al giorno; non tocca un cambio messo a mano
+  async function aggiornaCambio(forza) {
+    const c = prefs.cambio;
+    if (c && c.manuale) return;
+    const oggiIso = new Date().toISOString().slice(0, 10);
+    if (!forza && c && c.scaricato === oggiIso) return;
+    try {
+      const nuovo = await Prices.fetchRate();
+      nuovo.scaricato = oggiIso;
+      prefs.cambio = nuovo; applicaRegole();
+      await aggiornaConto();
+      if (!$('vista-collezione').hidden && !aggiornamentoInCorso) disegnaCollezione();
+    } catch (e) { console.warn('Cambio dollaro-euro non scaricato', e); }
+  }
+  function cambioAMano() {
+    const t = $('regole-cambio').value.trim().replace(',', '.');
+    if (t === '') { prefs.cambio = null; applicaRegole(); disegnaCollezione(); aggiornaCambio(true); return; }
+    const n = Number(t);
+    if (!isFinite(n) || n <= 0.2 || n >= 5) { const c = Prices.getConfig().cambio; $('regole-cambio').value = c ? String(c.tasso).replace('.', ',') : ''; avviso('Cambio non valido: scrivi quanti euro vale un dollaro, per esempio 0,90.', true); return; }
+    prefs.cambio = { tasso: n, data: new Date().toISOString().slice(0, 10), manuale: true };
+    applicaRegole(); disegnaCollezione();
+  }
+  function ripristinaRegole() {
+    delete prefs.coeff;
+    if (prefs.cambio && prefs.cambio.manuale) prefs.cambio = null;
+    applicaRegole(); disegnaCollezione(); aggiornaCambio(true);
+    avviso('Regole di valutazione riportate ai valori predefiniti');
+  }
+
   let aggiornamentoInCorso = false;
   async function aggiornaTutte() {
     if (aggiornamentoInCorso) return;
     aggiornamentoInCorso = true;
     const b = $('aggiorna-tutte'), stato = $('aggiorna-stato');
     b.disabled = true;
+    aggiornaCambio(true);
     const items = await Store.all();
     let fatti = 0, falliti = 0, senza = 0;
     // tre richieste alla volta, per non sovraccaricare la fonte
@@ -777,6 +848,8 @@
     $('d-elimina').addEventListener('click', eliminaCorrente);
     $('d-aggiorna').addEventListener('click', aggiornaDettaglio);
     $('aggiorna-tutte').addEventListener('click', aggiornaTutte);
+    $('regole-cambio').addEventListener('change', cambioAMano);
+    $('regole-ripristina').addEventListener('click', ripristinaRegole);
     $('esporta-excel').addEventListener('click', () => esportaExcel(false));
     $('condividi-excel').addEventListener('click', () => esportaExcel(true));
     $('salva-copia').addEventListener('click', salvaCopia);
@@ -784,7 +857,8 @@
     $('vista-galleria').addEventListener('click', () => { prefs.vista = 'galleria'; salvaPrefs(); disegnaCollezione(); });
     $('vista-tabella').addEventListener('click', () => { prefs.vista = 'tabella'; salvaPrefs(); disegnaCollezione(); });
     $('ordine').addEventListener('change', (e) => { prefs.ordine = e.target.value; salvaPrefs(); disegnaCollezione(); });
-    for (const id of ['d-prezzo', 'd-quantita']) $(id).addEventListener('input', () => disegnaQuotazioneDettaglio());
+    for (const id of ['d-prezzo', 'd-quantita', 'd-condizione']) $(id).addEventListener('input', () => disegnaQuotazioneDettaglio());
+    $('f-condizione').addEventListener('change', quotazioneConferma);
     $('f-variante').addEventListener('change', quotazioneConferma);
     $('f-edizione').addEventListener('change', quotazioneConferma);
     OcrEngine.onState(statoLettore);
@@ -798,6 +872,7 @@
       avviso('Non sono riuscito a caricare l\'elenco delle carte. Controlla la connessione e riapri l\'app.', true);
       return;
     }
+    aggiornaCambio(false);
     // il lettore si scarica in sottofondo così la prima foto non deve aspettare
     OcrEngine.load().catch(() => {});
   }

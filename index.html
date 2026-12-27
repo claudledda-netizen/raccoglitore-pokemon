@@ -134,6 +134,16 @@
       </label>
       <button type="button" class="pulsante pulsante-secondario" id="aggiorna-tutte">Aggiorna tutte le quotazioni</button>
       <p class="strumenti-stato" id="aggiorna-stato" role="status"></p>
+      <details class="regole" id="regole">
+        <summary>Regole di valutazione</summary>
+        <p class="blocco-nota">Il valore di una carta è la stima per Near Mint moltiplicata per la percentuale della sua condizione. Le percentuali sono stime: cambiale se conosci meglio il mercato.</p>
+        <div id="regole-coeff" class="regole-coeff"></div>
+        <label class="regola-cambio">Euro per un dollaro
+          <input type="text" id="regole-cambio" inputmode="decimal" placeholder="Automatico">
+        </label>
+        <p class="blocco-nota" id="regole-cambio-nota"></p>
+        <button type="button" class="pulsante pulsante-testo" id="regole-ripristina">Ripristina i valori predefiniti</button>
+      </details>
     </div>
     <div id="griglia" class="griglia"></div>
     <div id="tabella-box" class="tabella-box" hidden tabindex="0" role="region" aria-label="Tabella della collezione, scorre in orizzontale">
@@ -147,7 +157,7 @@
     <div class="blocco">
       <button type="button" class="pulsante pulsante-primario" id="esporta-excel">Scarica il file Excel</button>
       <button type="button" class="pulsante pulsante-secondario" id="condividi-excel" hidden>Condividi il file Excel</button>
-      <p class="blocco-nota">Un foglio con tutte le carte, i tre prezzi e i totali, più un foglio di riepilogo. Si apre con Excel, Fogli Google e LibreOffice.</p>
+      <p class="blocco-nota">Un foglio con tutte le carte, stima, fascia e totali, più un foglio di riepilogo con le regole usate. Si apre con Excel, Fogli Google e LibreOffice.</p>
     </div>
     <h2 class="titolo-secondo">Copia di sicurezza</h2>
     <div class="blocco">
@@ -184,7 +194,7 @@
     <div id="d-quotazione"></div>
     <button type="button" class="pulsante pulsante-secondario" id="d-aggiorna">Aggiorna la quotazione</button>
     <label>Prezzo corretto a mano, in euro per carta
-      <input type="text" id="d-prezzo" inputmode="decimal" placeholder="Vuoto: vale la media Cardmarket" pattern="[0-9]+([.,][0-9]{1,2})?">
+      <input type="text" id="d-prezzo" inputmode="decimal" placeholder="Vuoto: vale la stima" pattern="[0-9]+([.,][0-9]{1,2})?">
     </label>
     <p class="valore" id="d-valore"></p>
     <div class="azioni">
