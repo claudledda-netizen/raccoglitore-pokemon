@@ -29,6 +29,10 @@
   // regole di valutazione scelte dall'utente: coefficienti per condizione e cambio dollaro-euro
   Prices.setConfig({ coeff: prefs.coeff, cambio: prefs.cambio });
 
+  // andamento nel tempo: un punto al giorno, tenuto nella memoria del browser
+  let storico = (() => { try { return Storico.pulisci(JSON.parse(localStorage.getItem('storico') || '[]')); } catch (e) { return []; } })();
+  const salvaStorico = () => { try { localStorage.setItem('storico', JSON.stringify(storico)); } catch (e) { /* senza memoria locale l'andamento non si conserva */ } };
+
   // ---------- viste ----------
   const VISTE = ['scansiona', 'lettura', 'conferma', 'ricerca', 'collezione', 'esporta'];
   function mostra(v) {
@@ -394,6 +398,11 @@
     const t = totali(items);
     $('conto').textContent = t.carte === 0 ? '' : t.carte === 1 ? '1 carta' : t.carte + ' carte';
     $('conto-valore').textContent = t.carte && t.senza < t.carte ? Prices.eur(t.valore) : '';
+    // punto di oggi dell'andamento, solo se c'è almeno una carta con un valore
+    if (t.carte && t.senza < t.carte) {
+      const nuova = Storico.registra(storico, { d: Storico.giorno(), v: t.valore, b: t.basso, a: t.alto, n: t.carte });
+      if (nuova !== storico) { storico = nuova; salvaStorico(); }
+    }
     return items;
   }
 
@@ -520,6 +529,7 @@
     if (t.senza) note.push((t.senza === 1 ? '1 carta è senza quotazione e non è contata' : t.senza + ' carte sono senza quotazione e non sono contate') + '.');
     $('totale-nota').textContent = note.join(' ');
     disegnaRegole();
+    disegnaAndamento();
     const items = ordina(tutti, prefs.ordine || 'recente');
     if (tabella) disegnaTabella(items, t); else disegnaGalleria(items);
   }
@@ -613,7 +623,7 @@
     statoEsporta('Preparo la copia dei dati');
     try {
       const items = await Store.all();
-      const blob = await Esporta.toBackupBlob(items);
+      const blob = await Esporta.toBackupBlob(items, storico);
       await scarica(blob, 'raccoglitore-copia-' + oggi() + '.json');
       statoEsporta('Copia dei dati scaricata: ' + items.length + (items.length === 1 ? ' carta' : ' carte diverse') + ', ' + (blob.size / 1048576).toFixed(1).replace('.', ',') + ' MB. Conservala fuori dal telefono.');
     } catch (e) {
@@ -627,6 +637,8 @@
     try {
       const r = await Esporta.readBackup(file, await Store.all());
       for (const it of r.nuove) await Store.add(it);
+      // prima i giorni della copia, poi il punto di oggi ricalcolato
+      const u = Storico.unisci(storico, r.storico); storico = u.lista; salvaStorico();
       await disegnaEsporta();
       const parti = [r.nuove.length === 1 ? '1 carta aggiunta' : r.nuove.length + ' carte aggiunte'];
       if (r.doppie) parti.push(r.doppie + ' già presenti e lasciate come sono');
@@ -689,6 +701,72 @@
       if (inDettaglio === it) disegnaQuotazioneDettaglio(messaggioPrezzi(e));
     }
   }
+  // ---------- andamento nel tempo ----------
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const svg = (tag, attr, kids) => { const n = document.createElementNS(SVGNS, tag); for (const k of Object.keys(attr || {})) n.setAttribute(k, attr[k]); for (const c of kids || []) n.appendChild(c); return n; };
+  const dataBreve = (d) => { const x = new Date(d + 'T00:00:00'); return x.toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: '2-digit' }); };
+  function disegnaAndamento() {
+    const box = $('andamento'), giorni = prefs.periodo === undefined ? 0 : prefs.periodo;
+    for (const b of document.querySelectorAll('#andamento-periodo button')) b.setAttribute('aria-pressed', String(Number(b.dataset.giorni) === giorni));
+    const punti = Storico.periodo(storico, giorni);
+    const grafico = $('andamento-grafico'), lettura = $('andamento-lettura'), dati = $('andamento-dati');
+    box.hidden = storico.length === 0;
+    if (!storico.length) return;
+    $('andamento-periodo').hidden = storico.length < 2;
+    if (punti.length < 2) {
+      grafico.replaceChildren(); dati.hidden = true;
+      lettura.textContent = 'Primo valore registrato il ' + dataBreve(storico[0].d) + ': ' + Prices.eur(storico[0].v) + '. Il grafico compare dal secondo giorno in cui apri l\'app.';
+      return;
+    }
+    const primo = punti[0], ultimo = punti[punti.length - 1];
+    const riepilogo = (p) => dataBreve(p.d) + ': ' + Prices.eur(p.v) + ', fascia ' + Prices.eur(p.b) + ' – ' + Prices.eur(p.a) + ', ' + (p.n === 1 ? '1 carta' : p.n + ' carte');
+    const diff = Prices.r2(ultimo.v - primo.v);
+    const variazione = (diff > 0 ? 'Salita di ' : diff < 0 ? 'Discesa di ' : 'Nessuna variazione: ') + (diff === 0 ? '' : Prices.eur(Math.abs(diff)) + (primo.v > 0 ? ' (' + (diff > 0 ? '+' : '−') + Math.abs(Math.round(diff / primo.v * 1000) / 10).toLocaleString('it-IT') + '%)' : '')) + ' dal ' + dataBreve(primo.d) + (ultimo.n !== primo.n ? ', con ' + (primo.n === 1 ? '1 carta' : primo.n + ' carte') + ' allora e ' + ultimo.n + ' oggi.' : '.');
+    lettura.textContent = variazione;
+    // scala: il tempo in orizzontale, gli euro in verticale (non parte da zero: conta la variazione)
+    const W = 320, H = 150, L = 6, R = 6, T = 12, B = 22;
+    const t0 = Date.parse(primo.d), t1 = Date.parse(ultimo.d);
+    let lo = Math.min.apply(null, punti.map((p) => p.b)), hi = Math.max.apply(null, punti.map((p) => p.a));
+    if (hi - lo < 0.01) { lo = Math.max(0, lo - 1); hi = hi + 1; }
+    const m = (hi - lo) * 0.08; lo = Math.max(0, lo - m); hi += m;
+    const X = (p) => L + (Date.parse(p.d) - t0) / (t1 - t0) * (W - L - R);
+    const Y = (v) => T + (hi - v) / (hi - lo) * (H - T - B);
+    const pt = (x, y) => x.toFixed(1) + ',' + y.toFixed(1);
+    const fascia = punti.map((p) => pt(X(p), Y(p.a))).concat(punti.slice().reverse().map((p) => pt(X(p), Y(p.b)))).join(' ');
+    const linea = punti.map((p) => pt(X(p), Y(p.v))).join(' ');
+    const cursore = svg('line', { class: 'g-cursore', y1: T, y2: H - B, x1: 0, x2: 0, visibility: 'hidden' });
+    const punto = svg('circle', { class: 'g-punto', r: 4.5, cx: X(ultimo), cy: Y(ultimo.v) });
+    const testo = (x, y, t, anchor, cls) => { const n = svg('text', { x, y, 'text-anchor': anchor, class: cls || 'g-testo' }); n.textContent = t; return n; };
+    const g = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'Andamento del valore della collezione. ' + variazione }, [
+      svg('line', { class: 'g-griglia', x1: L, x2: W - R, y1: Y(hi - m), y2: Y(hi - m) }),
+      svg('line', { class: 'g-griglia', x1: L, x2: W - R, y1: Y(lo + m), y2: Y(lo + m) }),
+      svg('polygon', { class: 'g-fascia', points: fascia }),
+      svg('polyline', { class: 'g-linea', points: linea }),
+      cursore, punto,
+      testo(L, Y(hi - m) - 3, Prices.eur(hi - m), 'start'), testo(L, Y(lo + m) - 3, Prices.eur(lo + m), 'start'),
+      testo(L, H - 6, dataBreve(primo.d), 'start'), testo(W - R, H - 6, dataBreve(ultimo.d), 'end')
+    ]);
+    // toccando o passando sul grafico si legge il giorno più vicino
+    const mostra = (ev) => {
+      const r = g.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width * W;
+      let vicino = punti[0];
+      for (const p of punti) if (Math.abs(X(p) - x) < Math.abs(X(vicino) - x)) vicino = p;
+      cursore.setAttribute('x1', X(vicino)); cursore.setAttribute('x2', X(vicino)); cursore.setAttribute('visibility', 'visible');
+      punto.setAttribute('cx', X(vicino)); punto.setAttribute('cy', Y(vicino.v));
+      lettura.textContent = riepilogo(vicino);
+    };
+    const nascondi = () => { cursore.setAttribute('visibility', 'hidden'); punto.setAttribute('cx', X(ultimo)); punto.setAttribute('cy', Y(ultimo.v)); lettura.textContent = variazione; };
+    g.addEventListener('pointerdown', mostra); g.addEventListener('pointermove', mostra);
+    g.addEventListener('pointerleave', nascondi); g.addEventListener('pointercancel', nascondi);
+    grafico.replaceChildren(g);
+    // gli stessi dati in tabella, dal più recente
+    dati.hidden = false;
+    const righe = punti.slice().reverse().map((p) => el('tr', null, [el('td', { class: 'testo', text: dataBreve(p.d) }), el('td', { text: Prices.eur(p.v) }), el('td', { text: Prices.eur(p.b) }), el('td', { text: Prices.eur(p.a) }), el('td', { text: String(p.n) })]));
+    $('andamento-tabella').replaceChildren(
+      el('thead', null, [el('tr', null, ['Giorno', 'Valore', 'Da', 'A', 'Carte'].map((t, i) => el('th', { scope: 'col', class: i ? '' : 'testo', text: t })))]),
+      el('tbody', null, righe));
+  }
+
   // ---------- regole di valutazione ----------
   function applicaRegole() {
     Prices.setConfig({ coeff: prefs.coeff, cambio: prefs.cambio });
@@ -850,6 +928,7 @@
     $('aggiorna-tutte').addEventListener('click', aggiornaTutte);
     $('regole-cambio').addEventListener('change', cambioAMano);
     $('regole-ripristina').addEventListener('click', ripristinaRegole);
+    for (const b of document.querySelectorAll('#andamento-periodo button')) b.addEventListener('click', () => { prefs.periodo = Number(b.dataset.giorni); salvaPrefs(); disegnaAndamento(); });
     $('esporta-excel').addEventListener('click', () => esportaExcel(false));
     $('condividi-excel').addEventListener('click', () => esportaExcel(true));
     $('salva-copia').addEventListener('click', salvaCopia);

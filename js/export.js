@@ -189,7 +189,7 @@
   const blobToDataUrl = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
   const dataUrlToBlob = async (u) => (await fetch(u)).blob();
 
-  async function toBackupBlob(items) {
+  async function toBackupBlob(items, storico) {
     const carte = [];
     for (const it of items) {
       const c = Object.assign({}, it);
@@ -197,7 +197,7 @@
       c.photo = it.photo ? await blobToDataUrl(it.photo) : null;
       carte.push(c);
     }
-    const dati = { app: 'raccoglitore', versione: 1, creato: new Date().toISOString(), carte };
+    const dati = { app: 'raccoglitore', versione: 1, creato: new Date().toISOString(), carte, storico: Array.isArray(storico) ? storico : [] };
     return new Blob([JSON.stringify(dati)], { type: 'application/json' });
   }
 
@@ -225,7 +225,7 @@
       if (typeof c.photo === 'string' && c.photo.indexOf('data:image/') === 0) { try { it.photo = await dataUrlToBlob(c.photo); } catch (e) { it.photo = null; } }
       nuove.push(it);
     }
-    return { nuove, doppie, scartate, totale: dati.carte.length };
+    return { nuove, doppie, scartate, totale: dati.carte.length, storico: Array.isArray(dati.storico) ? dati.storico : [] };
   }
 
   return { buildWorkbook, toXlsxBlob, toBackupBlob, readBackup, COLONNE };

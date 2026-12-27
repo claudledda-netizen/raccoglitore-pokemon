@@ -258,3 +258,20 @@ input::placeholder { color: var(--attenuato); opacity: 1; font-weight: 400; font
   color: var(--inchiostro); background: var(--carta); border: 1.5px solid var(--riga); border-radius: var(--raggio); }
 .regola input:focus-visible { outline: 3px solid var(--cartellino); outline-offset: 2px; }
 .regola-cambio { display: grid; gap: 0.3rem; font-size: 0.9rem; font-weight: 600; margin-bottom: 0.4rem; }
+
+/* Andamento nel tempo */
+.andamento { margin-top: 1.1rem; display: grid; gap: 0.5rem; }
+.andamento h3 { margin: 0; font-size: 0.9rem; font-weight: 600; color: var(--attenuato); }
+.scelta-periodo { grid-template-columns: repeat(3, 1fr); }
+.scelta-periodo button { min-height: 2.5rem; font-size: 0.9rem; }
+.andamento-grafico svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.g-linea { fill: none; stroke: var(--inchiostro); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.g-fascia { fill: var(--inchiostro); opacity: 0.12; }
+.g-griglia { stroke: var(--riga); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.g-cursore { stroke: var(--attenuato); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.g-punto { fill: var(--cartellino); stroke: var(--carta); stroke-width: 2; }
+.g-testo { font-size: 9px; fill: var(--attenuato); font-variant-numeric: tabular-nums; }
+.andamento-lettura { font-size: 0.88rem; font-weight: 600; min-height: 2.6em; }
+.andamento-dati summary { min-height: 2.75rem; display: flex; align-items: center; font-size: 0.9rem; font-weight: 600; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
+.andamento-dati .tabella { width: 100%; margin-top: 0.5rem; }
+.andamento-dati .tabella th:first-child, .andamento-dati .tabella td:first-child { position: static; box-shadow: none; min-width: 0; }

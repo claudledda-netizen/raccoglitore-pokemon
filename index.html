@@ -117,6 +117,21 @@
       <p class="riepilogo-nome">Valore della collezione</p>
       <p class="riepilogo-totale" id="totale"></p>
       <p class="riepilogo-nota" id="totale-nota"></p>
+      <div class="andamento" id="andamento" hidden>
+        <h3>Andamento</h3>
+        <div class="scelta-vista scelta-periodo" id="andamento-periodo" role="group" aria-label="Periodo del grafico">
+          <button type="button" data-giorni="30">30 giorni</button>
+          <button type="button" data-giorni="180">6 mesi</button>
+          <button type="button" data-giorni="0">Tutto</button>
+        </div>
+        <div id="andamento-grafico" class="andamento-grafico"></div>
+        <p class="andamento-lettura" id="andamento-lettura" role="status"></p>
+        <details id="andamento-dati" class="andamento-dati">
+          <summary>Mostra i dati</summary>
+          <p class="blocco-nota">Un valore al giorno, registrato quando apri l'app. Cambia quando aggiorni le quotazioni, aggiungi o togli carte, o modifichi le regole di valutazione.</p>
+          <table class="tabella" id="andamento-tabella"></table>
+        </details>
+      </div>
     </div>
     <div class="strumenti" id="strumenti" hidden>
       <div class="scelta-vista" role="group" aria-label="Come mostrare la collezione">
@@ -215,6 +230,7 @@
 <script src="js/ocr-engine.js"></script>
 <script src="js/db.js"></script>
 <script src="js/prices.js"></script>
+<script src="js/storico.js"></script>
 <script src="js/export.js"></script>
 <script src="js/app.js"></script>
 </body>
